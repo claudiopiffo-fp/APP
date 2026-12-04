@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Teleprompter</title>
+<style>
+:root{
+  --bg:#101114; --panel:#1b1d22; --line:#2c2f37; --txt:#f3f4f6; --mut:#9ca1ad;
+  --rec:#ff3b30; --acc:#ffd23f;
+  --fs:38px; --op:.45; --ph:38vh;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.screen{position:fixed;inset:0}
+.hidden{display:none!important}
+
+/* ---------- Editor testo ---------- */
+#setup{background:var(--bg);display:flex;flex-direction:column;gap:12px;
+  padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
+#setup h1{margin:0;font-size:20px;font-weight:650}
+#script{flex:1;width:100%;resize:none;background:var(--panel);color:var(--txt);border:1px solid var(--line);
+  border-radius:12px;padding:14px;font:inherit;font-size:18px;line-height:1.45;outline:none}
+#script:focus{border-color:var(--acc)}
+.row{display:flex;gap:10px}
+.btn{flex:1;padding:15px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:600}
+.btn.main{background:var(--acc);color:#111;border-color:var(--acc)}
+.hint{color:var(--mut);font-size:13px;margin:0}
+
+/* ---------- Palco ---------- */
+#stage{background:#000}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+
+#prompter{position:absolute;top:0;left:0;right:0;height:var(--ph);overflow:hidden;
+  background:rgba(0,0,0,var(--op));touch-action:none;padding-top:env(safe-area-inset-top)}
+#prompter::after{content:"";position:absolute;left:0;right:0;bottom:0;height:18px;
+  background:linear-gradient(transparent,rgba(0,0,0,.35));pointer-events:none}
+#text{padding:10px 18px var(--ph);font-size:var(--fs);line-height:1.35;font-weight:600;text-align:center;
+  white-space:pre-wrap;word-break:break-word;text-shadow:0 1px 3px rgba(0,0,0,.8);will-change:transform;
+  user-select:none;-webkit-user-select:none}
+
+#hud{position:absolute;left:10px;right:10px;top:calc(var(--ph) + 8px);display:flex;align-items:center;gap:8px}
+.pill{background:rgba(0,0,0,.55);border-radius:999px;padding:9px 14px;font-size:14px;font-weight:600;
+  display:flex;align-items:center;gap:6px;backdrop-filter:blur(4px)}
+#timer{margin-left:auto;font-variant-numeric:tabular-nums}
+#timer i{width:10px;height:10px;border-radius:50%;background:var(--rec);display:none}
+.recording #timer i{display:block;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+
+#controls{position:absolute;left:0;right:0;bottom:0;padding:0 14px max(18px,env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:14px}
+#toolrow{display:flex;justify-content:center;gap:8px}
+#toolrow .pill{min-width:48px;justify-content:center}
+#toolrow .pill.on{background:var(--acc);color:#111}
+#mainrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hold{width:92px;height:92px;border-radius:50%;background:rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.35);
+  font-size:34px;touch-action:none;user-select:none;-webkit-user-select:none;
+  display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.hold.on{background:var(--acc);color:#111;border-color:var(--acc)}
+#rec{width:84px;height:84px;border-radius:50%;border:4px solid #fff;display:flex;align-items:center;justify-content:center}
+#rec span{width:62px;height:62px;border-radius:50%;background:var(--rec);transition:all .15s}
+.recording #rec span{width:32px;height:32px;border-radius:8px}
+
+#count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:140px;
+  font-weight:700;background:rgba(0,0,0,.45);pointer-events:none}
+
+/* ---------- Impostazioni ---------- */
+#settings{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);
+  border-radius:18px 18px 0 0;padding:16px 16px max(16px,env(safe-area-inset-bottom));z-index:5;
+  display:flex;flex-direction:column;gap:14px}
+#settings label{display:flex;align-items:center;gap:12px;font-size:15px}
+#settings label span.n{width:118px;flex:none}
+#settings input[type=range]{flex:1;accent-color:var(--acc)}
+#settings output{width:44px;text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}
+#settings .chk{justify-content:space-between}
+#settings input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+
+/* ---------- Revisione ---------- */
+#review{background:var(--bg);display:flex;flex-direction:column;gap:12px;z-index:8;
+  padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
+#review video{flex:1;min-height:0;width:100%;background:#000;border-radius:12px;object-fit:contain}
+</style>
+</head>
+<body>
+
+<!-- Editor -->
+<section id="setup" class="screen">
+  <h1>Teleprompter</h1>
+  <textarea id="script" placeholder="Incolla o scrivi qui il testo da leggere" spellcheck="false"></textarea>
+  <p class="hint">Il testo viene salvato su questo telefono. Al primo avvio Chrome chiede il permesso per fotocamera e microfono.</p>
+  <div class="row">
+    <button class="btn main" id="go">Apri la fotocamera</button>
+  </div>
+</section>
+
+<!-- Palco -->
+<section id="stage" class="screen hidden">
+  <video id="cam" playsinline muted autoplay></video>
+
+  <div id="prompter"><div id="text"></div></div>
+
+  <div id="hud">
+    <button class="pill" id="back">‹ Testo</button>
+    <button class="pill" id="flip">Gira camera</button>
+    <button class="pill" id="gear">Opzioni</button>
+    <div class="pill" id="timer"><i></i><span id="tval">00:00</span></div>
+  </div>
+
+  <div id="controls">
+    <div id="toolrow">
+      <button class="pill" id="top">⇤ Inizio</button>
+      <button class="pill" id="slower">−</button>
+      <button class="pill" id="auto">▶ Auto</button>
+      <button class="pill" id="faster">+</button>
+      <div class="pill" id="spdlbl">60</div>
+    </div>
+    <div id="mainrow">
+      <button class="hold" id="up" aria-label="Scorri indietro">▲</button>
+      <button id="rec" aria-label="Registra"><span></span></button>
+      <button class="hold" id="down" aria-label="Scorri avanti">▼</button>
+    </div>
+  </div>
+
+  <div id="count" class="hidden"></div>
+
+  <div id="settings" class="hidden">
+    <label><span class="n">Dimensione testo</span><input type="range" id="s_fs" min="20" max="80" step="1"><output id="o_fs"></output></label>
+    <label><span class="n">Trasparenza sfondo</span><input type="range" id="s_op" min="0" max="90" step="5"><output id="o_op"></output></label>
+    <label><span class="n">Altezza riquadro</span><input type="range" id="s_ph" min="20" max="65" step="1"><output id="o_ph"></output></label>
+    <label><span class="n">Velocità</span><input type="range" id="s_speed" min="10" max="300" step="5"><output id="o_speed"></output></label>
+    <label class="chk"><span>Conto alla rovescia 3 secondi</span><input type="checkbox" id="s_count"></label>
+    <label class="chk"><span>Scorri da solo quando registro</span><input type="checkbox" id="s_autorec"></label>
+    <label class="chk"><span>Specchia il testo</span><input type="checkbox" id="s_mirror"></label>
+    <button class="btn main" id="closeset">Fatto</button>
+  </div>
+</section>
+
+<!-- Revisione -->
+<section id="review" class="screen hidden">
+  <video id="rv" controls playsinline></video>
+  <div class="row">
+    <button class="btn" id="discard">Scarta</button>
+    <button class="btn" id="share">Condividi</button>
+    <button class="btn main" id="save">Salva</button>
+  </div>
+</section>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const DEF = {text:'Scrivi o incolla qui il tuo testo.\n\nTieni premuto ▼ per farlo scorrere.',
+    fs:38, op:45, ph:38, speed:60, mirror:false, countdown:true, autorec:false, facing:'user'};
+  let S = {...DEF};
+  try { S = {...DEF, ...JSON.parse(localStorage.getItem('tp') || '{}')}; } catch(e){}
+  const save = () => { try { localStorage.setItem('tp', JSON.stringify(S)); } catch(e){} };
+
+  const root = document.documentElement;
+  const tw = $('text'), pr = $('prompter'), cam = $('cam');
+
+  /* ---------- Impostazioni ---------- */
+  function applySettings(){
+    root.style.setProperty('--fs', S.fs + 'px');
+    root.style.setProperty('--op', S.op / 100);
+    root.style.setProperty('--ph', S.ph + 'vh');
+    pr.style.transform = S.mirror ? 'scaleX(-1)' : '';
+    $('spdlbl').textContent = S.speed;
+    $('o_fs').textContent = S.fs; $('o_op').textContent = S.op + '%';
+    $('o_ph').textContent = S.ph + '%'; $('o_speed').textContent = S.speed;
+    setPos(pos);
+  }
+  [['s_fs','fs'],['s_op','op'],['s_ph','ph'],['s_speed','speed']].forEach(([id,k]) => {
+    $(id).value = S[k];
+    $(id).addEventListener('input', e => { S[k] = +e.target.value; applySettings(); save(); });
+  });
+  [['s_count','countdown'],['s_autorec','autorec'],['s_mirror','mirror']].forEach(([id,k]) => {
+    $(id).checked = S[k];
+    $(id).addEventListener('change', e => { S[k] = e.target.checked; applySettings(); save(); });
+  });
+  $('gear').onclick = () => $('settings').classList.toggle('hidden');
+  $('closeset').onclick = () => $('settings').classList.add('hidden');
+
+  /* ---------- Scorrimento ---------- */
+  let pos = 0, auto = false, hold = 0, last = 0;
+  const maxPos = () => Math.max(0, tw.scrollHeight - pr.clientHeight);
+  function setPos(p){
+    pos = Math.min(Math.max(0, p), maxPos());
+    tw.style.transform = `translate3d(0,${-pos}px,0)`;
+  }
+  function setAuto(v){
+    auto = v;
+    $('auto').classList.toggle('on', v);
+    $('auto').textContent = v ? '❚❚ Pausa' : '▶ Auto';
+  }
+  function loop(t){
+    const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t;
+    let v = 0;
+    if (hold) v = hold * S.speed * 2;
+    else if (auto) v = S.speed;
+    if (v) {
+      setPos(pos + v * dt);
+      if (auto && !hold && pos >= maxPos()) setAuto(false);
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  function bindHold(el, dir){
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); el.setPointerCapture(e.pointerId); hold = dir; el.classList.add('on');
+    });
+    const up = () => { if (hold === dir) hold = 0; el.classList.remove('on'); };
+    ['pointerup','pointercancel','lostpointercapture'].forEach(ev => el.addEventListener(ev, up));
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  bindHold($('up'), -1); bindHold($('down'), 1);
+
+  // trascinamento diretto sul testo
+  let dragY = null, dragPos = 0;
+  pr.addEventListener('pointerdown', e => { dragY = e.clientY; dragPos = pos; pr.setPointerCapture(e.pointerId); });
+  pr.addEventListener('pointermove', e => { if (dragY !== null) setPos(dragPos + (S.mirror ? 1 : 1) * (dragY - e.clientY)); });
+  ['pointerup','pointercancel'].forEach(ev => pr.addEventListener(ev, () => dragY = null));
+
+  $('auto').onclick = () => setAuto(!auto);
+  $('top').onclick = () => { setAuto(false); setPos(0); };
+  $('slower').onclick = () => { S.speed = Math.max(10, S.speed - 10); $('s_speed').value = S.speed; applySettings(); save(); };
+  $('faster').onclick = () => { S.speed = Math.min(300, S.speed + 10); $('s_speed').value = S.speed; applySettings(); save(); };
+
+  /* ---------- Editor ---------- */
+  const script = $('script');
+  script.value = S.text;
+  script.addEventListener('input', () => { S.text = script.value; save(); });
+
+  /* ---------- Fotocamera ---------- */
+  let stream = null, wake = null;
+  async function startCam(){
+    stopCam();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {facingMode:{ideal:S.facing}, width:{ideal:1080}, height:{ideal:1920}, frameRate:{ideal:30}},
+        audio: {echoCancellation:true, noiseSuppression:true}
+      });
+    } catch(e){
+      alert('Non riesco ad accedere a fotocamera o microfono.\n' + e.message);
+      return false;
+    }
+    cam.srcObject = stream;
+    cam.style.transform = S.facing === 'user' ? 'scaleX(-1)' : '';
+    return true;
+  }
+  function stopCam(){
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null; cam.srcObject = null;
+  }
+  async function keepAwake(){
+    try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !$('stage').classList.contains('hidden')) keepAwake();
+  });
+
+  $('go').onclick = async () => {
+    tw.textContent = script.value;
+    $('setup').classList.add('hidden');
+    $('stage').classList.remove('hidden');
+    setAuto(false); setPos(0); applySettings();
+    keepAwake();
+    if (!(await startCam())) { $('back').click(); }
+  };
+  $('back').onclick = () => {
+    if (rec && rec.state !== 'inactive') return;
+    stopCam(); setAuto(false);
+    if (wake) { wake.release().catch(()=>{}); wake = null; }
+    $('stage').classList.add('hidden');
+    $('setup').classList.remove('hidden');
+  };
+  $('flip').onclick = async () => {
+    if (rec && rec.state !== 'inactive') return;
+    S.facing = S.facing === 'user' ? 'environment' : 'user'; save(); await startCam();
+  };
+
+  /* ---------- Registrazione ---------- */
+  let rec = null, chunks = [], t0 = 0, tick = null, blob = null, blobUrl = null, ext = 'webm';
+  function pickMime(){
+    const list = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4',
+      'video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+    return list.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+  }
+  const fmt = s => String(Math.floor(s/60)).padStart(2,'0') + ':' + String(Math.floor(s%60)).padStart(2,'0');
+
+  function countdown(){
+    return new Promise(res => {
+      const c = $('count'); let n = 3;
+      c.textContent = n; c.classList.remove('hidden');
+      const iv = setInterval(() => {
+        n--;
+        if (n <= 0) { clearInterval(iv); c.classList.add('hidden'); res(); }
+        else c.textContent = n;
+      }, 1000);
+    });
+  }
+
+  async function startRec(){
+    if (!stream) return;
+    $('settings').classList.add('hidden');
+    if (S.countdown) await countdown();
+    chunks = [];
+    const mt = pickMime();
+    const opts = {videoBitsPerSecond: 8e6};
+    if (mt) opts.mimeType = mt;
+    try { rec = new MediaRecorder(stream, opts); }
+    catch(e){ alert('Registrazione non supportata: ' + e.message); return; }
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = onStop;
+    rec.start(1000);
+    $('stage').classList.add('recording');
+    t0 = Date.now(); $('tval').textContent = '00:00';
+    tick = setInterval(() => $('tval').textContent = fmt((Date.now() - t0) / 1000), 250);
+    if (S.autorec) setAuto(true);
+  }
+  function stopRec(){
+    if (rec && rec.state !== 'inactive') rec.stop();
+    clearInterval(tick); setAuto(false);
+    $('stage').classList.remove('recording');
+  }
+  function onStop(){
+    const type = (rec.mimeType || 'video/webm').split(';')[0];
+    ext = type.includes('mp4') ? 'mp4' : 'webm';
+    blob = new Blob(chunks, {type});
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blobUrl = URL.createObjectURL(blob);
+    $('rv').src = blobUrl;
+    $('review').classList.remove('hidden');
+  }
+  $('rec').onclick = () => {
+    if (rec && rec.state === 'recording') stopRec(); else startRec();
+  };
+
+  /* ---------- Revisione ---------- */
+  const fileName = () => {
+    const d = new Date(), p = n => String(n).padStart(2,'0');
+    return `teleprompter-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+  };
+  $('save').onclick = () => {
+    const a = document.createElement('a');
+    a.href = blobUrl; a.download = fileName();
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  $('share').onclick = async () => {
+    const f = new File([blob], fileName(), {type: blob.type});
+    if (navigator.canShare && navigator.canShare({files:[f]})) {
+      try { await navigator.share({files:[f]}); } catch(e){}
+    } else alert('Condivisione non disponibile: usa Salva.');
+  };
+  $('discard').onclick = () => {
+    $('rv').pause(); $('rv').removeAttribute('src');
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blob = null; blobUrl = null; chunks = [];
+    $('review').classList.add('hidden');
+    setPos(0);
+  };
+
+  /* ---------- PWA ---------- */
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+  applySettings();
+})();
+</script>
+</body>
+</html>
