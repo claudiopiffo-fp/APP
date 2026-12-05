@@ -34,12 +34,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 /* ---------- Palco ---------- */
 #stage{background:#000}
-#cam{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
-#view{position:absolute;top:0;left:50%;transform:translateX(-50%);width:min(100vw,calc(100dvh*9/16));
-  aspect-ratio:9/16;background:#000;overflow:hidden}
-#view.wide{width:min(100vw,calc(100dvh*16/9));aspect-ratio:16/9}
-#cv{display:block;width:100%;height:100%;object-fit:cover}
-#cv.mirror{transform:scaleX(-1)}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:top;background:#000}
+#cam.fill{object-fit:cover}
 select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
 
 #prompter{position:absolute;top:0;left:0;right:0;height:var(--ph);overflow:hidden;
@@ -106,7 +102,6 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
 
 <!-- Palco -->
 <section id="stage" class="screen hidden">
-  <div id="view"><canvas id="cv" width="1920" height="1080"></canvas></div>
   <video id="cam" playsinline muted autoplay></video>
 
   <div id="prompter"><div id="text"></div></div>
@@ -140,10 +135,11 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
     <label><span class="n">Trasparenza sfondo</span><input type="range" id="s_op" min="0" max="90" step="5"><output id="o_op"></output></label>
     <label><span class="n">Altezza riquadro</span><input type="range" id="s_ph" min="20" max="65" step="1"><output id="o_ph"></output></label>
     <label><span class="n">Velocità</span><input type="range" id="s_speed" min="10" max="300" step="5"><output id="o_speed"></output></label>
-    <label><span class="n">Posizione verticale</span><input type="range" id="s_vpos" min="0" max="100" step="1"><output id="o_vpos"></output></label>
-    <label><span class="n">Zoom</span><input type="range" id="s_zoom" min="100" max="200" step="5"><output id="o_zoom"></output></label>
-    <label class="chk"><span>Anteprima 9:16 (taglio verticale)</span><input type="checkbox" id="s_v916"></label>
-    <label class="chk"><span>Risoluzione camera</span><select id="s_res"><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></label>
+    <label class="chk"><span>Anteprima a tutto schermo (taglia i bordi)</span><input type="checkbox" id="s_fill"></label>
+    <label class="chk"><span>Formato camera</span><select id="s_res">
+      <option value="sensor">Più largo (3:4, 1440×1920)</option>
+      <option value="max">Più largo, massima risoluzione</option>
+      <option value="v916">9:16 (1080×1920)</option></select></label>
     <p class="hint" id="caminfo"></p>
     <label class="chk"><span>Conto alla rovescia 3 secondi</span><input type="checkbox" id="s_count"></label>
     <label class="chk"><span>Scorri da solo quando registro</span><input type="checkbox" id="s_autorec"></label>
@@ -167,7 +163,7 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
   const $ = id => document.getElementById(id);
   const DEF = {text:'Scrivi o incolla qui il tuo testo.\n\nTieni premuto ▼ per farlo scorrere.',
     fs:38, op:45, ph:38, speed:60, mirror:false, countdown:true, autorec:false, facing:'user',
-    vpos:35, zoom:100, v916:true, res:'1080'};
+    fill:false, res:'sensor'};
   let S = {...DEF};
   try { S = {...DEF, ...JSON.parse(localStorage.getItem('tp') || '{}')}; } catch(e){}
   const save = () => { try { localStorage.setItem('tp', JSON.stringify(S)); } catch(e){} };
@@ -184,18 +180,18 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
     $('spdlbl').textContent = S.speed;
     $('o_fs').textContent = S.fs; $('o_op').textContent = S.op + '%';
     $('o_ph').textContent = S.ph + '%'; $('o_speed').textContent = S.speed;
-    $('o_vpos').textContent = S.vpos + '%'; $('o_zoom').textContent = (S.zoom/100).toFixed(1) + '×';
-    $('view').classList.toggle('wide', !S.v916);
+    cam.classList.toggle('fill', S.fill);
     setPos(pos);
   }
-  [['s_fs','fs'],['s_op','op'],['s_ph','ph'],['s_speed','speed'],['s_vpos','vpos'],['s_zoom','zoom']].forEach(([id,k]) => {
+  [['s_fs','fs'],['s_op','op'],['s_ph','ph'],['s_speed','speed']].forEach(([id,k]) => {
     $(id).value = S[k];
     $(id).addEventListener('input', e => { S[k] = +e.target.value; applySettings(); save(); });
   });
-  [['s_count','countdown'],['s_autorec','autorec'],['s_mirror','mirror'],['s_v916','v916']].forEach(([id,k]) => {
+  [['s_count','countdown'],['s_autorec','autorec'],['s_mirror','mirror'],['s_fill','fill']].forEach(([id,k]) => {
     $(id).checked = S[k];
     $(id).addEventListener('change', e => { S[k] = e.target.checked; applySettings(); save(); });
   });
+  if (!RES[S.res]) S.res = 'sensor';
   $('s_res').value = S.res;
   $('s_res').addEventListener('change', async e => {
     S.res = e.target.value; save();
@@ -256,13 +252,17 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
   script.addEventListener('input', () => { S.text = script.value; save(); });
 
   /* ---------- Fotocamera ---------- */
-  const RES = {'1080':[1920,1080], '1440':[2560,1440], '2160':[3840,2160]};
+  const RES = {
+    sensor:{aspectRatio:{ideal:3/4}, width:{ideal:1440}, height:{ideal:1920}},
+    max:{aspectRatio:{ideal:3/4}, width:{ideal:3000}, height:{ideal:4000}},
+    v916:{width:{ideal:1080}, height:{ideal:1920}}
+  };
   let stream = null, wake = null;
   async function startCam(){
     stopCam();
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: {facingMode:{ideal:S.facing}, width:{ideal:RES[S.res][0]}, height:{ideal:RES[S.res][1]}, frameRate:{ideal:30}},
+        video: Object.assign({facingMode:{ideal:S.facing}, frameRate:{ideal:30}}, RES[S.res] || RES.sensor),
         audio: {echoCancellation:true, noiseSuppression:true}
       });
     } catch(e){
@@ -270,9 +270,11 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
       return false;
     }
     cam.srcObject = stream;
-    cv.classList.toggle('mirror', S.facing === 'user');
+    cam.style.transform = S.facing === 'user' ? 'scaleX(-1)' : '';
     cam.onloadedmetadata = () => {
-      $('caminfo').textContent = `Camera: ${cam.videoWidth}×${cam.videoHeight} · file salvato: 1920×1080 (16:9)`;
+      const w = cam.videoWidth, h = cam.videoHeight;
+      $('caminfo').textContent = `Registro il frame intero della camera: ${w}×${h} (rapporto ${(w/h).toFixed(2)}), senza ritagli` +
+        (w > h ? ' — attenzione: frame orizzontale' : '');
     };
     cam.play().catch(()=>{});
     return true;
@@ -281,21 +283,6 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null; cam.srcObject = null;
   }
-  // ritaglio 16:9 dalla camera (riquadro rosso) -> canvas = anteprima 9:16 (azzurro) e sorgente della registrazione
-  const cv = $('cv'), ctx = cv.getContext('2d', {alpha:false});
-  function draw(){
-    if (cam.videoWidth && cam.readyState >= 2 && !$('stage').classList.contains('hidden')) {
-      const sw = cam.videoWidth, sh = cam.videoHeight, R = 16/9;
-      let cw, ch;
-      if (sw / sh > R) { ch = sh; cw = sh * R; } else { cw = sw; ch = sw / R; }
-      cw /= S.zoom / 100; ch /= S.zoom / 100;
-      const cx = (sw - cw) / 2, cy = (sh - ch) * S.vpos / 100;
-      ctx.drawImage(cam, cx, cy, cw, ch, 0, 0, cv.width, cv.height);
-    }
-    requestAnimationFrame(draw);
-  }
-  requestAnimationFrame(draw);
-
   async function keepAwake(){
     try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch(e){}
   }
@@ -352,9 +339,7 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
     const mt = pickMime();
     const opts = {videoBitsPerSecond: 8e6};
     if (mt) opts.mimeType = mt;
-    const out = cv.captureStream(30);
-    stream.getAudioTracks().forEach(t => out.addTrack(t));
-    try { rec = new MediaRecorder(out, opts); }
+    try { rec = new MediaRecorder(stream, opts); }
     catch(e){ alert('Registrazione non supportata: ' + e.message); return; }
     rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = onStop;
