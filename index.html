@@ -166,6 +166,11 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
     fill:false, res:'sensor'};
   let S = {...DEF};
   try { S = {...DEF, ...JSON.parse(localStorage.getItem('tp') || '{}')}; } catch(e){}
+  const RES = {
+    sensor:{aspectRatio:{ideal:3/4}, width:{ideal:1440}, height:{ideal:1920}},
+    max:{aspectRatio:{ideal:3/4}, width:{ideal:3000}, height:{ideal:4000}},
+    v916:{width:{ideal:1080}, height:{ideal:1920}}
+  };
   const save = () => { try { localStorage.setItem('tp', JSON.stringify(S)); } catch(e){} };
 
   const root = document.documentElement;
@@ -252,11 +257,6 @@ select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border
   script.addEventListener('input', () => { S.text = script.value; save(); });
 
   /* ---------- Fotocamera ---------- */
-  const RES = {
-    sensor:{aspectRatio:{ideal:3/4}, width:{ideal:1440}, height:{ideal:1920}},
-    max:{aspectRatio:{ideal:3/4}, width:{ideal:3000}, height:{ideal:4000}},
-    v916:{width:{ideal:1080}, height:{ideal:1920}}
-  };
   let stream = null, wake = null;
   async function startCam(){
     stopCam();
